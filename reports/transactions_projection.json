@@ -1,0 +1,48 @@
+{
+  "config": {
+    "mode": "feature_weighted",
+    "k": 50,
+    "l": 3,
+    "l_diversity_type": "entropy",
+    "max_suppression_rate": 0.03,
+    "chunksize": 500000
+  },
+  "user_level_summary": {
+    "total_clients": 307511,
+    "suppressed_clients": 9225,
+    "client_suppression_rate_pct": 3.0,
+    "n_equivalence_classes": 4322,
+    "ec_classes_present_in_transactions": 4322
+  },
+  "transactions_summary": {
+    "total_raw_rows": 13605401,
+    "matched_train_rows_before_suppression": 11591592,
+    "projected_rows_after_suppression": 11195448,
+    "dropped_suppressed_rows": 396144,
+    "dropped_suppressed_pct": 3.4175,
+    "user_id_removed": true,
+    "chunks_processed": 28
+  },
+  "timing_sec": {
+    "mondrian_fit_transform_sec": 1.06,
+    "projection_stream_sec": 6.37,
+    "total_sec": 7.57
+  },
+  "business_aggregates": {
+    "mean_amt_payment": {
+      "before": 17076.9279,
+      "after": 17071.806,
+      "mape_pct": 0.03
+    },
+    "mean_amt_instalment": {
+      "before": 16917.8987,
+      "after": 16918.5934,
+      "mape_pct": 0.0041
+    },
+    "late_payment_rate": {
+      "before": 0.085739,
+      "after": 0.085941,
+      "mape_pct": 0.2356
+    }
+  }
+}

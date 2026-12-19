@@ -1,0 +1,50 @@
+{
+  "config": {
+    "mode": "classic",
+    "target_k": 50,
+    "target_l": 4,
+    "l_diversity_type": "entropy",
+    "max_suppression_rate": 0.03
+  },
+  "privacy": {
+    "gates": {
+      "k_anonymity_passed": true,
+      "l_diversity_passed": true,
+      "suppression_passed": true,
+      "overall_passed": true
+    },
+    "metrics": {
+      "k_min": 50,
+      "l_min_distinct": 5,
+      "entropy_min": 2.0011,
+      "entropy_threshold": 2.0,
+      "prosecutor_risk": 0.02,
+      "marketer_risk": 0.01395,
+      "suppressed_count": 9225,
+      "suppression_rate": 0.03
+    },
+    "ec_size_stats": {
+      "n_classes": 4160,
+      "min": 50,
+      "median": 68.0,
+      "max": 553
+    }
+  },
+  "utility": {
+    "unweighted_gcp": 0.07741,
+    "weighted_gcp": 0.08892,
+    "per_column_ncp": {
+      "AGE_YEARS": 0.12687,
+      "EMPLOYED_YEARS": 0.0735,
+      "REGION_POPULATION_RELATIVE": 0.12954,
+      "CNT_FAM_MEMBERS": 0.04197,
+      "CODE_GENDER": 0.04385,
+      "NAME_EDUCATION_TYPE": 0.04871
+    }
+  },
+  "ml_validation": {
+    "baseline_roc_auc": 0.64866,
+    "anonymized_roc_auc": 0.62707,
+    "delta_roc_auc": -0.02159
+  }
+}

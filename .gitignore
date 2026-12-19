@@ -1,0 +1,30 @@
+# Data (raw datasets and processed tables stay local)
+data/
+*.csv
+!reports/*.csv
+*.parquet
+
+# Environment variables & secrets
+.env
+.env.*
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+catboost_info/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

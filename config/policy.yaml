@@ -1,0 +1,28 @@
+# Политика приватности для обезличивания финансовой витрины
+
+dataset:
+  user_id_col: "SK_ID_CURR"
+  target_col: "TARGET"
+  raw_applications_path: "data/raw/application_train.csv"
+  raw_installments_path: "data/raw/installments_payments.csv"
+
+privacy:
+  k: 10
+  l: 3
+  l_diversity_type: "entropy"
+  max_suppression_rate: 0.03       # не более 3% подавленных клиентов
+  mondrian_mode: "feature_weighted"
+
+quasi_identifiers:
+  numeric:
+    - "AGE_YEARS"                  # производный из -DAYS_BIRTH / 365.25
+    - "EMPLOYED_YEARS"             # производный из -DAYS_EMPLOYED / 365.25 (после очистки аномалии 365243)
+    - "REGION_POPULATION_RELATIVE"
+    - "CNT_FAM_MEMBERS"
+  categorical:
+    - "CODE_GENDER"
+    - "NAME_EDUCATION_TYPE"
+
+sensitive_attribute:
+  column: "AMT_INCOME_BIN"         # дискретизированный AMT_INCOME_TOTAL на 8 корзин
+

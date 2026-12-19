@@ -1,0 +1,50 @@
+{
+  "eda": {
+    "raw_rows": 307511,
+    "unique_clients": 307511,
+    "target_default_rate": 0.0807,
+    "employed_anomaly_count": 55374,
+    "employed_anomaly_pct": 18.01,
+    "income_bin_edges": [
+      25650.0,
+      90000.0,
+      112500.0,
+      135000.0,
+      147150.0,
+      180000.0,
+      202500.0,
+      261000.0,
+      117000000.0
+    ],
+    "income_bin_counts": {
+      "Income_Bin_5": 61824,
+      "Income_Bin_1": 57922,
+      "Income_Bin_3": 48849,
+      "Income_Bin_2": 42656,
+      "Income_Bin_8": 38184,
+      "Income_Bin_7": 33354,
+      "Income_Bin_6": 20389,
+      "Income_Bin_4": 4333
+    }
+  },
+  "baseline_ml": {
+    "baseline_roc_auc": 0.64866,
+    "raw_feature_importance": {
+      "AGE_YEARS": 20.2451,
+      "EMPLOYED_YEARS": 17.3509,
+      "REGION_POPULATION_RELATIVE": 22.8562,
+      "CNT_FAM_MEMBERS": 5.736,
+      "CODE_GENDER": 9.9435,
+      "NAME_EDUCATION_TYPE": 17.7073,
+      "AMT_INCOME_BIN": 6.161
+    },
+    "normalized_qi_weights": {
+      "AGE_YEARS": 0.2157,
+      "EMPLOYED_YEARS": 0.1849,
+      "REGION_POPULATION_RELATIVE": 0.2436,
+      "CNT_FAM_MEMBERS": 0.0611,
+      "CODE_GENDER": 0.106,
+      "NAME_EDUCATION_TYPE": 0.1887
+    }
+  }
+}

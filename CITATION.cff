@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+title: "depersonalization-engine (fintech-privacy-engine): User-level & Feature-Weighted Mondrian Privacy Engine"
+message: "Если вы используете этот программный комплекс в исследованиях или учебных проектах, пожалуйста, сошлитесь на репозиторий."
+type: software
+version: "0.1.0"
+date-released: "2026-12-19"
+license: MIT
+repository-code: "https://github.com/Dentlir/depersonalization-engine"
+authors:
+  - family-names: "Bandurkin"
+    given-names: "Petr"
+    email: "pbandurkin@gmail.com"
+    alias: "Dentlir"
+    affiliation: "RTU MIREA, Institute of Cybersecurity and Digital Technologies (Department KB-14)"
+  - family-names: "Karaseva"
+    given-names: "Anastasia"
+    email: "anastarkar@gmail.com"
+    alias: "AnasKar228"
+    affiliation: "RTU MIREA, Institute of Cybersecurity and Digital Technologies (Department KB-14)"
+keywords:
+  - k-anonymity
+  - l-diversity
+  - entropy-l-diversity
+  - mondrian
+  - data-privacy
+  - depersonalization
+  - fintech
+  - catboost
+  - privacy-preserving-data-publishing
