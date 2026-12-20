@@ -63,21 +63,19 @@ class UserLevelMondrian:
         if self.l_diversity_type == "distinct":
             return True
 
-        # Entropy l-diversity: -sum(p * log2(p)) >= log2(l)
+        # Энтропия настройка
         probs = counts / counts.sum()
         entropy = -np.sum(probs * np.log2(probs))
         return bool(entropy >= np.log2(self.l) - 1e-12)
 
     def _get_outlier_mask(self, df: pd.DataFrame) -> np.ndarray:
         """
-        Выявляет экстремальные выбросы по числовым QI (в пределах max_suppression_rate),
-        чтобы единичные аномалии не растягивали границы классов эквивалентности.
+        Выявляет экстремальные выбросы по числовым QI
         """
         n_rows = len(df)
         if self.max_suppression_rate <= 0 or not self.numeric_qi:
             return np.zeros(n_rows, dtype=bool)
 
-        # Нормированное отклонение от медианы по каждому числовому QI (устойчивый z-score)
         max_scores = np.zeros(n_rows, dtype=np.float64)
         for col in self.numeric_qi:
             vals = df[col].to_numpy(dtype=np.float64)
@@ -87,7 +85,6 @@ class UserLevelMondrian:
             score = np.abs(vals - med) / scale
             max_scores = np.maximum(max_scores, score)
 
-        # Подавляем только явные выбросы (score > 3.5), но не больше лимита max_suppression_rate
         candidate_mask = max_scores > 3.5
         max_suppress = int(n_rows * self.max_suppression_rate)
         if max_suppress <= 0:
@@ -96,10 +93,9 @@ class UserLevelMondrian:
         if candidate_mask.sum() <= max_suppress:
             return candidate_mask
 
-        # Если кандидатов больше лимита — подавляем самые экстремальные
+        
         threshold = np.partition(max_scores, n_rows - max_suppress)[n_rows - max_suppress]
         mask = max_scores >= threshold
-        # Гарантируем точное соблюдение лимита при равных значениях на границе
         if mask.sum() > max_suppress:
             top_indices = np.argsort(max_scores)[-max_suppress:]
             mask = np.zeros(n_rows, dtype=bool)
@@ -122,11 +118,10 @@ class UserLevelMondrian:
 
         n_total = len(work_df)
 
-        # 1. Подавление экстремальных выбросов (Suppression)
+        # 1. Подавление жирных выбросов
         suppressed_mask = self._get_outlier_mask(work_df)
         active_indices = np.where(~suppressed_mask)[0]
 
-        # 2. Подготовка NumPy-массивов для быстрого разбиения
         num_arrays: dict[str, np.ndarray] = {}
         num_global_spans: dict[str, float] = {}
         for col in self.numeric_qi:
@@ -152,7 +147,6 @@ class UserLevelMondrian:
                 f"Исходная выборка не удовлетворяет базовым условиям k={self.k}, l={self.l}."
             )
 
-        # 3. Итеративное разбиение Mondrian
         partitions: list[np.ndarray] = []
         stack: list[np.ndarray] = [active_indices]
 
@@ -162,7 +156,6 @@ class UserLevelMondrian:
                 partitions.append(idx)
                 continue
 
-            # Оцениваем приоритет всех осей QI (с учётом весов Feature Importance)
             axis_scores: list[tuple[float, str, bool]] = []
             for col in self.numeric_qi:
                 vals = num_arrays[col][idx]
@@ -177,7 +170,6 @@ class UserLevelMondrian:
                     norm_span = (n_uniq - 1) / max(cat_global_uniques[col] - 1, 1)
                     axis_scores.append((norm_span * self.weights[col], col, False))
 
-            # Сортируем оси от самого высокого приоритета к низкому
             axis_scores.sort(key=lambda x: x[0], reverse=True)
 
             split_done = False
@@ -186,7 +178,7 @@ class UserLevelMondrian:
                     vals = num_arrays[col][idx]
                     median = float(np.median(vals))
                     left_mask = vals <= median
-                    # Если медиана совпадает с максимумом, пробуем строгое неравенство
+
                     if left_mask.all():
                         left_mask = vals < median
                     left_idx = idx[left_mask]
@@ -194,7 +186,6 @@ class UserLevelMondrian:
                 else:
                     codes = cat_arrays[col][idx]
                     uniq_codes, counts = np.unique(codes, return_counts=True)
-                    # Делим категории по частоте примерно пополам
                     order = np.argsort(counts)[::-1]
                     left_cats: set[int] = set()
                     left_count = 0
@@ -207,7 +198,6 @@ class UserLevelMondrian:
                     left_idx = idx[left_mask]
                     right_idx = idx[~left_mask]
 
-                # Проверка «светофора»: обе половины должны пройти k-анонимность и l-разнообразие
                 if (
                     len(left_idx) >= self.k
                     and len(right_idx) >= self.k
@@ -222,7 +212,7 @@ class UserLevelMondrian:
             if not split_done:
                 partitions.append(idx)
 
-        # 4. Сборка обобщённой витрины (через NumPy-массивы без медленного .loc в цикле)
+        # Сборка витрины 
         ec_id_arr = np.full(n_total, -1, dtype=np.int64)
 
         num_min_arrs = {col: np.full(n_total, np.nan, dtype=np.float64) for col in self.numeric_qi}
@@ -275,7 +265,6 @@ class UserLevelMondrian:
         for col in self.categorical_qi:
             anon_df[col] = cat_str_arrs[col]
 
-        # Маппинг для проекции на транзакции (installments_payments.csv)
         mapping_cols = [self.user_id_col, "ec_id", "is_suppressed"] + self.qi_cols
         user_mapping = anon_df[mapping_cols].copy()
 
