@@ -1,5 +1,3 @@
-"""Финальный прогон User-level проекции на полной таблице платежей installments_payments.csv."""
-
 import json
 import time
 from dataclasses import dataclass
@@ -23,7 +21,7 @@ TX_REQUIRED_COLS = [
 
 @dataclass
 class _RunningAgg:
-    """Потоковый аккумулятор бизнес-агрегатов без удержания всей таблицы в RAM."""
+    """Потоковый аккумулятор бизнес-агрегатов без загрузки всей таблицы в RAM."""
 
     rows: int = 0
     amt_payment_sum: float = 0.0
@@ -45,8 +43,9 @@ class _RunningAgg:
         self.amt_instalment_count += int(inst.notna().sum())
 
         valid_dates = df["DAYS_ENTRY_PAYMENT"].notna() & df["DAYS_INSTALMENT"].notna()
-        self.late_denom += int(valid_dates.sum())
-        if self.late_denom > 0:
+        chunk_valid = int(valid_dates.sum())
+        if chunk_valid > 0:
+            self.late_denom += chunk_valid
             late_mask = (
                 df.loc[valid_dates, "DAYS_ENTRY_PAYMENT"]
                 > df.loc[valid_dates, "DAYS_INSTALMENT"]
@@ -71,7 +70,6 @@ class _RunningAgg:
 
 
 def compute_mape_pct(before: float, after: float) -> float:
-    """Вычисляет относительную ошибку MAPE (%) между значениями до и после проекции."""
     if before == 0:
         return 0.0
     return round(abs(after - before) / abs(before) * 100.0, 4)
@@ -82,21 +80,21 @@ def run_transactions_projection(
     clean_applications_path: str | Path = "data/processed/applications_clean.parquet",
     baseline_metrics_path: str | Path = "reports/baseline_metrics.json",
     output_dir: str | Path = "reports",
-    k: int = 50,
-    l_val: int = 3,
-    mode: str = "feature_weighted",
+    k: int | None = None,
+    l_val: int | None = None,
+    mode: str | None = None,
     chunksize: int = 500_000,
 ) -> dict[str, Any]:
-    """
-    Выполняет User-level Mondrian в промышленной конфигурации и потоковую проекцию
-    на полную таблицу installments_payments.csv с расчётом бизнес-агрегатов и MAPE.
-    """
+    """Проецирует User-level Mondrian на полный installments_payments.csv чанками и считает MAPE."""
     t_total_start = time.perf_counter()
 
     policy = load_policy(policy_path)
+    run_k = policy.privacy.k if k is None else k
+    run_l = policy.privacy.l if l_val is None else l_val
+    run_mode = policy.privacy.mondrian_mode if mode is None else mode
+
     user_id_col = policy.dataset.user_id_col
     installments_path = policy.dataset.raw_installments_path
-
     if not installments_path.exists():
         raise FileNotFoundError(f"Файл транзакций не найден: {installments_path.resolve()}")
 
@@ -105,18 +103,17 @@ def run_transactions_projection(
 
     clean_df = pd.read_parquet(clean_applications_path)
 
-    # 1. User-level Mondrian на таблице уникальных клиентов
     t_anon_start = time.perf_counter()
     mondrian = UserLevelMondrian(
         user_id_col=user_id_col,
         numeric_qi=policy.quasi_identifiers.numeric,
         categorical_qi=policy.quasi_identifiers.categorical,
         sensitive_col=policy.sensitive_attribute.column,
-        k=k,
-        l=l_val,
+        k=run_k,
+        l=run_l,
         l_diversity_type=policy.privacy.l_diversity_type,
-        mode=mode,  # type: ignore[arg-type]
-        feature_weights=qi_weights if mode == "feature_weighted" else None,
+        mode=run_mode,  # type: ignore[arg-type]
+        feature_weights=qi_weights if run_mode == "feature_weighted" else None,
         max_suppression_rate=policy.privacy.max_suppression_rate,
     )
     m_res = mondrian.fit_transform(clean_df)
@@ -125,7 +122,6 @@ def run_transactions_projection(
     user_mapping = m_res.user_mapping
     known_user_ids = set(user_mapping[user_id_col].to_numpy())
 
-    # 2. Потоковая проекция на полную таблицу installments_payments.csv
     t_proj_start = time.perf_counter()
     total_raw_rows = 0
     chunks_processed = 0
@@ -143,11 +139,9 @@ def run_transactions_projection(
         chunks_processed += 1
         total_raw_rows += len(chunk)
 
-        # Исходные платежи клиентов из application_train.csv (до подавления)
         matched_chunk = chunk[chunk[user_id_col].isin(known_user_ids)]
         before_agg.update(matched_chunk)
 
-        # Этап 2 User-level проекции (с исключением подавленных и удалением SK_ID_CURR)
         projected_chunk = UserLevelMondrian.project_to_transactions(
             transactions_df=matched_chunk,
             user_mapping=user_mapping,
@@ -199,9 +193,9 @@ def run_transactions_projection(
 
     report: dict[str, Any] = {
         "config": {
-            "mode": mode,
-            "k": k,
-            "l": l_val,
+            "mode": run_mode,
+            "k": run_k,
+            "l": run_l,
             "l_diversity_type": policy.privacy.l_diversity_type,
             "max_suppression_rate": policy.privacy.max_suppression_rate,
             "chunksize": chunksize,
@@ -246,9 +240,9 @@ def run_transactions_projection(
         "# Отчёт User-level проекции на полную таблицу платежей (`installments_payments.csv`)",
         "",
         "## 1. Конфигурация промышленного прогона",
-        f"- **Алгоритм:** `{mode}` (User-level Mondrian)",
+        f"- **Алгоритм:** `{run_mode}` (User-level Mondrian)",
         (
-            f"- **Политика приватности:** `k={k}`, `l={l_val}` "
+            f"- **Политика приватности:** `k={run_k}`, `l={run_l}` "
             f"(`{policy.privacy.l_diversity_type}`), "
             f"`max_suppression_rate={policy.privacy.max_suppression_rate:.1%}`"
         ),

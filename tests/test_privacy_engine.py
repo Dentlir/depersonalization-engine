@@ -51,7 +51,6 @@ def test_mondrian_k_l_invariants_and_nan_guard(mode: str) -> None:
     assert privacy["metrics"]["k_min"] >= 5
     assert privacy["metrics"]["entropy_min"] >= np.log2(3) - 1e-4
 
-    # Проверка защиты от NaN в числовых QI
     df_with_nan = df.copy()
     df_with_nan.loc[0, "AGE_YEARS"] = np.nan
     with pytest.raises(ValueError, match="NaN"):
@@ -60,8 +59,7 @@ def test_mondrian_k_l_invariants_and_nan_guard(mode: str) -> None:
 
 def test_mondrian_max_suppress_zero_no_crash() -> None:
     df = _make_synthetic_users(20)
-    # Явный экстремальный выброс при max_suppress = int(20 * 0.03) == 0
-    df.loc[0, "AGE_YEARS"] = 999.0
+    df.loc[0, "AGE_YEARS"] = 999.0  # выброс при квоте int(20 * 0.03) == 0
 
     mondrian = UserLevelMondrian(
         user_id_col="SK_ID_CURR",
@@ -83,7 +81,6 @@ def test_mondrian_max_suppress_zero_no_crash() -> None:
 
 def test_project_to_transactions() -> None:
     df = _make_synthetic_users(60)
-    # Заведомо создаём выброс, который попадёт под подавление (max_suppress = 6)
     df.loc[0, "AGE_YEARS"] = 5000.0
 
     mondrian = UserLevelMondrian(
@@ -109,7 +106,9 @@ def test_project_to_transactions() -> None:
         "SK_ID_CURR": [suppressed_id, active_id, active_id],
         "AMT_PAYMENT": [100.0, 250.0, 300.0],
     })
-    projected = UserLevelMondrian.project_to_transactions(tx, result.user_mapping, drop_suppressed=True)
+    projected = UserLevelMondrian.project_to_transactions(
+        tx, result.user_mapping, drop_suppressed=True
+    )
 
     assert "SK_ID_CURR" not in projected.columns
     assert len(projected) == 2
@@ -128,12 +127,10 @@ def test_policy_config_validation() -> None:
 
     raw = policy.model_dump()
 
-    # l > k должно отклоняться
     bad_lk = {**raw, "privacy": {**raw["privacy"], "k": 3, "l": 5}}
     with pytest.raises(ValidationError):
         PolicyConfig.model_validate(bad_lk)
 
-    # Пустой список QI должен отклоняться
     bad_qi = {**raw, "quasi_identifiers": {"numeric": [], "categorical": []}}
     with pytest.raises(ValidationError):
         PolicyConfig.model_validate(bad_qi)
@@ -149,7 +146,6 @@ def test_preprocess_qcut_duplicate_edges() -> None:
         "REGION_POPULATION_RELATIVE": [0.02] * 20,
         "CODE_GENDER": ["XNA"] + ["F", "M"] * 9 + ["F"],
         "NAME_EDUCATION_TYPE": [None] + ["Higher education"] * 19,
-        # Почти все доходы одинаковы -> qcut(q=8, duplicates="drop") сократит число корзин
         "AMT_INCOME_TOTAL": [100_000.0] * 18 + [200_000.0, 300_000.0],
     })
 

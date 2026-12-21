@@ -7,20 +7,15 @@ import pandas as pd
 
 @dataclass(frozen=True)
 class MondrianResult:
-    """Результат работы User-level Mondrian."""
-
-    anonymized_users: pd.DataFrame  # Обобщённая таблица уникальных клиентов
-    user_mapping: pd.DataFrame      # Маппинг user_id -> ec_id + обобщённые QI (для проекции на транзакции)
-    suppressed_count: int           # Количество подавленных клиентов
-    suppression_rate: float         # Фактическая доля подавления
-    n_equivalence_classes: int      # Число сформированных классов эквивалентности
+    anonymized_users: pd.DataFrame
+    user_mapping: pd.DataFrame
+    suppressed_count: int
+    suppression_rate: float
+    n_equivalence_classes: int
 
 
 class UserLevelMondrian:
-    """
-    Реализация классического и Feature-Weighted User-level алгоритма Mondrian
-    с проверкой Distinct / Entropy l-diversity и подавлением экстремальных выбросов.
-    """
+    """User-level Mondrian (classic / feature_weighted) с проверкой l-разнообразия и отсевом выбросов."""
 
     def __init__(
         self,
@@ -46,14 +41,12 @@ class UserLevelMondrian:
         self.mode = mode
         self.max_suppression_rate = max_suppression_rate
 
-        # Веса для выбора оси разбиения
         if mode == "feature_weighted" and feature_weights:
             self.weights = {col: float(feature_weights.get(col, 1.0)) for col in self.qi_cols}
         else:
             self.weights = {col: 1.0 for col in self.qi_cols}
 
     def _check_l_diversity(self, sa_codes: np.ndarray) -> bool:
-        """Проверяет условие l-разнообразия для среза закодированных значений SA."""
         counts = np.bincount(sa_codes)
         counts = counts[counts > 0]
 
@@ -63,15 +56,11 @@ class UserLevelMondrian:
         if self.l_diversity_type == "distinct":
             return True
 
-        # Энтропия настройка
         probs = counts / counts.sum()
         entropy = -np.sum(probs * np.log2(probs))
-        return bool(entropy >= np.log2(self.l) - 1e-12)
+        return bool(entropy >= np.log2(self.l) - 1e-12)  # допуск на погрешность float
 
     def _get_outlier_mask(self, df: pd.DataFrame) -> np.ndarray:
-        """
-        Выявляет экстремальные выбросы по числовым QI
-        """
         n_rows = len(df)
         if self.max_suppression_rate <= 0 or not self.numeric_qi:
             return np.zeros(n_rows, dtype=bool)
@@ -87,13 +76,12 @@ class UserLevelMondrian:
 
         candidate_mask = max_scores > 3.5
         max_suppress = int(n_rows * self.max_suppression_rate)
-        if max_suppress <= 0:
+        if max_suppress <= 0:  # на малых выборках срез [-0:] сломал бы маску
             return np.zeros(n_rows, dtype=bool)
 
         if candidate_mask.sum() <= max_suppress:
             return candidate_mask
 
-        
         threshold = np.partition(max_scores, n_rows - max_suppress)[n_rows - max_suppress]
         mask = max_scores >= threshold
         if mask.sum() > max_suppress:
@@ -103,9 +91,6 @@ class UserLevelMondrian:
         return mask
 
     def fit_transform(self, df: pd.DataFrame) -> MondrianResult:
-        """
-        Выполняет User-level анонимизацию таблицы уникальных клиентов.
-        """
         if df[self.user_id_col].duplicated().any():
             raise ValueError(
                 f"Таблица должна быть агрегирована до уникальных {self.user_id_col} (User-level)."
@@ -117,10 +102,14 @@ class UserLevelMondrian:
             raise ValueError(f"Числовые QI не должны содержать NaN: {nan_cols}")
 
         n_total = len(work_df)
-
-        # 1. Подавление жирных выбросов
         suppressed_mask = self._get_outlier_mask(work_df)
         active_indices = np.where(~suppressed_mask)[0]
+
+        sa_codes, _ = pd.factorize(work_df[self.sensitive_col].astype(str))
+        if len(active_indices) < self.k or not self._check_l_diversity(sa_codes[active_indices]):
+            raise ValueError(
+                f"Исходная выборка не удовлетворяет базовым условиям k={self.k}, l={self.l}."
+            )
 
         num_arrays: dict[str, np.ndarray] = {}
         num_global_spans: dict[str, float] = {}
@@ -139,13 +128,6 @@ class UserLevelMondrian:
             cat_vocab[col] = uniques.to_numpy()
             n_uniq = len(np.unique(codes[active_indices]))
             cat_global_uniques[col] = max(n_uniq, 1)
-
-        sa_codes, _ = pd.factorize(work_df[self.sensitive_col].astype(str))
-
-        if len(active_indices) < self.k or not self._check_l_diversity(sa_codes[active_indices]):
-            raise ValueError(
-                f"Исходная выборка не удовлетворяет базовым условиям k={self.k}, l={self.l}."
-            )
 
         partitions: list[np.ndarray] = []
         stack: list[np.ndarray] = [active_indices]
@@ -178,7 +160,6 @@ class UserLevelMondrian:
                     vals = num_arrays[col][idx]
                     median = float(np.median(vals))
                     left_mask = vals <= median
-
                     if left_mask.all():
                         left_mask = vals < median
                     left_idx = idx[left_mask]
@@ -212,9 +193,8 @@ class UserLevelMondrian:
             if not split_done:
                 partitions.append(idx)
 
-        # Сборка витрины 
+        # Собираем колонки через NumPy-массивы, без .loc в цикле по классам
         ec_id_arr = np.full(n_total, -1, dtype=np.int64)
-
         num_min_arrs = {col: np.full(n_total, np.nan, dtype=np.float64) for col in self.numeric_qi}
         num_max_arrs = {col: np.full(n_total, np.nan, dtype=np.float64) for col in self.numeric_qi}
         num_mean_arrs = {col: np.full(n_total, np.nan, dtype=np.float64) for col in self.numeric_qi}
@@ -244,7 +224,7 @@ class UserLevelMondrian:
 
             for col in self.categorical_qi:
                 uniq_codes = np.unique(cat_arrays[col][idx])
-                if len(uniq_codes) == cat_global_uniques[col]:
+                if cat_global_uniques[col] > 1 and len(uniq_codes) == cat_global_uniques[col]:
                     gen_val = "*"
                 else:
                     vocab = cat_vocab_str[col]
@@ -284,10 +264,7 @@ class UserLevelMondrian:
         user_id_col: str = "SK_ID_CURR",
         drop_suppressed: bool = True,
     ) -> pd.DataFrame:
-        """
-        Этап 2 User-level анонимизации: проецирует границы QI уникальных клиентов
-        на таблицу транзакций/платежей и удаляет явный client_id перед публикацией.
-        """
+        """Переносит границы QI на журнал транзакций, отсеивает подавленных и удаляет user_id."""
         merged = transactions_df.merge(user_mapping, on=user_id_col, how="inner")
         if drop_suppressed:
             merged = merged[~merged["is_suppressed"]].copy()

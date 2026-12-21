@@ -13,20 +13,15 @@ def calculate_ncp(
     categorical_qi: list[str],
     feature_weights: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """
-    Вычисляет классический (невзвешенный) и ML-взвешенный NCP / GCP.
-    Подавленным строкам (is_suppressed == True) жёстко присваивается штраф NCP = 1.0.
-    """
+    """Считает поколоночный NCP и сводный GCP (невзвешенный и ML-взвешенный). Подавленным строкам даётся штраф 1.0."""
     suppressed_mask = anon_df["is_suppressed"].to_numpy(dtype=bool)
     n_total = len(anon_df)
     qi_cols = numeric_qi + categorical_qi
-
     per_column_ncp: dict[str, float] = {}
 
-    # 1. Числовые QI: (max - min) / global_span
     for col in numeric_qi:
         global_span = float(raw_df[col].max() - raw_df[col].min())
-        col_ncp = np.ones(n_total, dtype=np.float64)  # По умолчанию 1.0 (для подавленных)
+        col_ncp = np.ones(n_total, dtype=np.float64)
 
         if global_span > 0:
             active_width = anon_df.loc[~suppressed_mask, f"{col}_width"].to_numpy(dtype=np.float64)
@@ -36,16 +31,13 @@ def calculate_ncp(
 
         per_column_ncp[col] = round(float(col_ncp.mean()), 5)
 
-    # 2. Категориальные QI: |leaves(u)| / |leaves(T)| (векторизованно по уникальным строкам)
     for col in categorical_qi:
         total_leaves = max(int(raw_df[col].astype(str).nunique()), 1)
         col_ncp = np.ones(n_total, dtype=np.float64)
 
         active_series = anon_df.loc[~suppressed_mask, col].astype(str)
-        unique_vals = active_series.unique()
-
         val_to_ncp: dict[str, float] = {}
-        for val in unique_vals:
+        for val in active_series.unique():
             if val == "*":
                 val_to_ncp[val] = 1.0
             else:
@@ -55,7 +47,6 @@ def calculate_ncp(
         col_ncp[~suppressed_mask] = active_series.map(val_to_ncp).to_numpy(dtype=np.float64)
         per_column_ncp[col] = round(float(col_ncp.mean()), 5)
 
-    # 3. Свёртка до GCP (Global Certainty Penalty)
     unweighted_gcp = float(np.mean(list(per_column_ncp.values()))) if qi_cols else 0.0
 
     if feature_weights:
@@ -86,26 +77,20 @@ def evaluate_privacy_gates(
     l_diversity_type: Literal["distinct", "entropy"] = "entropy",
     max_suppression_rate: float = 0.03,
 ) -> dict[str, Any]:
-    """
-    Проверяет фактические метрики приватности (User-level k, l, энтропия, риски)
-    и выносит вердикт Pass/Fail по каждому критерию.
-    """
+    """Проверяет фактические метрики приватности на уровне пользователя и выносит вердикт PASS/FAIL."""
     n_total = len(anon_df)
     suppressed_count = int(anon_df["is_suppressed"].sum())
     suppression_rate = suppressed_count / n_total if n_total > 0 else 0.0
 
     active_df = anon_df[~anon_df["is_suppressed"]]
     n_active = len(active_df)
-
     if n_active == 0:
         raise ValueError("Все записи подавлены — невозможно рассчитать метрики приватности.")
 
-    # Размеры классов эквивалентности по уникальным клиентам (User-level)
     ec_user_counts = active_df.groupby("ec_id")[user_id_col].nunique()
     k_min = int(ec_user_counts.min())
     n_classes = len(ec_user_counts)
 
-    # Векторизованный расчёт Distinct l и Entropy l по каждому классу эквивалентности
     sa_counts = (
         active_df.groupby(["ec_id", sensitive_col], observed=True)
         .size()
@@ -116,18 +101,13 @@ def evaluate_privacy_gates(
     sa_counts["p"] = sa_counts["cnt"] / ec_totals
     sa_counts["h_term"] = -sa_counts["p"] * np.log2(sa_counts["p"])
 
-    l_distinct_per_ec = sa_counts.groupby("ec_id")[sensitive_col].nunique()
-    entropy_per_ec = sa_counts.groupby("ec_id")["h_term"].sum()
-
-    l_min_distinct = int(l_distinct_per_ec.min())
-    h_min = float(entropy_per_ec.min())
+    l_min_distinct = int(sa_counts.groupby("ec_id")[sensitive_col].nunique().min())
+    h_min = float(sa_counts.groupby("ec_id")["h_term"].sum().min())
     h_threshold = float(np.log2(target_l))
 
-    # Модели рисков
     prosecutor_risk = 1.0 / k_min
     marketer_risk = n_classes / n_active
 
-    # Ворота допуска (Pass / Fail)
     k_passed = k_min >= target_k
     l_passed = (
         (h_min >= h_threshold - 1e-9)
@@ -178,9 +158,7 @@ def generate_audit_report(
     ml_metrics: dict[str, float] | None = None,
     output_dir: str | Path = "reports",
 ) -> dict[str, Any]:
-    """
-    Собирает полный отчёт аудита витрины и сохраняет его в JSON и Markdown.
-    """
+    """Собирает отчёт аудита витрины и сохраняет его в JSON и Markdown."""
     privacy = evaluate_privacy_gates(
         anon_df=anon_df,
         user_id_col=user_id_col,
@@ -215,13 +193,9 @@ def generate_audit_report(
     out_path.mkdir(parents=True, exist_ok=True)
     stem = f"audit_{mode}_k{target_k}_l{target_l}"
 
-    # 1. Сохранение JSON
-    json_path = out_path / f"{stem}.json"
-    with open(json_path, "w", encoding="utf-8") as f:
+    with open(out_path / f"{stem}.json", "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
 
-    # 2. Сохранение Markdown-отчёта
-    md_path = out_path / f"{stem}.md"
     gates = privacy["gates"]
     pm = privacy["metrics"]
     ec = privacy["ec_size_stats"]
@@ -264,7 +238,7 @@ def generate_audit_report(
             f"- **Деградация ($\\Delta$ ROC-AUC):** `{ml_metrics.get('delta_roc_auc')}`",
         ])
 
-    with open(md_path, "w", encoding="utf-8") as f:
+    with open(out_path / f"{stem}.md", "w", encoding="utf-8") as f:
         f.write("\n".join(md_lines) + "\n")
 
     return report

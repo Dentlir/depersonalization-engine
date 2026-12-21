@@ -17,7 +17,6 @@ from privacy_engine.mondrian import UserLevelMondrian
 
 
 def _df_to_markdown(df: pd.DataFrame) -> str:
-    """Форматирует DataFrame в Markdown-таблицу без внешней зависимости tabulate."""
     headers = [str(c) for c in df.columns]
     lines = [
         "| " + " | ".join(headers) + " |",
@@ -36,10 +35,7 @@ def evaluate_anonymized_catboost(
     target_col: str,
     random_state: int = 42,
 ) -> float:
-    """
-    Переобучает CatBoost на обезличенной витрине (кодирование интервалов через _mean и _width)
-    на том же разбиении train / val / test (64% / 16% / 20%), что и в Baseline.
-    """
+    """Обучает CatBoost на обезличенной витрине (числовые интервалы через _mean и _width)."""
     num_features = [f"{col}_mean" for col in numeric_qi] + [f"{col}_width" for col in numeric_qi]
     cat_features = categorical_qi + [sensitive_col]
     feature_cols = num_features + cat_features
@@ -61,10 +57,11 @@ def plot_experiment_results(
     per_col_comparison: dict[str, dict[str, float]],
     baseline_auc: float,
     qi_weights: dict[str, float],
+    target_k_for_col_plot: int = 50,
     target_l_for_plots: int = 3,
     figures_dir: str | Path = "reports/figures",
 ) -> None:
-    """Строит и сохраняет графики (300 DPI) для Главы 3 курсовой работы."""
+    """Сохраняет графики экспериментов (300 DPI) в reports/figures."""
     out_dir = Path(figures_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     sns.set_theme(style="whitegrid", font_scale=1.1)
@@ -76,7 +73,6 @@ def plot_experiment_results(
     }
     df_l["Алгоритм"] = df_l["mode"].map(mode_labels)
 
-    # --- График 1: Качество ML (ROC-AUC) в зависимости от k ---
     plt.figure(figsize=(8, 5))
     sns.lineplot(
         data=df_l,
@@ -105,7 +101,6 @@ def plot_experiment_results(
     plt.savefig(out_dir / "fig1_roc_auc_vs_k.png", dpi=300)
     plt.close()
 
-    # --- График 2: Unweighted GCP vs ML-Weighted GCP ---
     _, axes = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
 
     sns.lineplot(
@@ -143,10 +138,8 @@ def plot_experiment_results(
     plt.savefig(out_dir / "fig2_gcp_vs_k.png", dpi=300)
     plt.close()
 
-    # --- График 3: Потеря точности (NCP) по каждой колонке (при k=10, l=3) ---
     if "classic" in per_col_comparison and "feature_weighted" in per_col_comparison:
         rows = []
-        # Сортируем колонки по убыванию важности для ML
         sorted_cols = sorted(qi_weights.keys(), key=lambda c: qi_weights[c], reverse=True)
         for col in sorted_cols:
             w_pct = qi_weights[col] * 100
@@ -165,7 +158,9 @@ def plot_experiment_results(
         col_df = pd.DataFrame(rows)
         plt.figure(figsize=(11, 5.5))
         sns.barplot(data=col_df, x="Признак", y="NCP", hue="Алгоритм")
-        plt.title("Сравнение потери точности (NCP) по признакам (k=10, l=3)")
+        plt.title(
+            f"Сравнение потери точности (NCP) по признакам (k={target_k_for_col_plot}, l={target_l_for_plots})"
+        )
         plt.ylabel("NCP колонки (меньше = лучше)")
         plt.xlabel("Квази-идентификатор и его важность для CatBoost")
         plt.xticks(rotation=15, ha="right")
@@ -182,7 +177,6 @@ def run_experiments() -> None:
 
     baseline_auc: float = baseline_data["baseline_ml"]["baseline_roc_auc"]
     qi_weights: dict[str, float] = baseline_data["baseline_ml"]["normalized_qi_weights"]
-
     raw_df = pd.read_parquet("data/processed/applications_clean.parquet")
 
     user_id_col = policy.dataset.user_id_col
@@ -193,13 +187,15 @@ def run_experiments() -> None:
     l_type = policy.privacy.l_diversity_type
     max_sup = policy.privacy.max_suppression_rate
 
-    # Сетка экспериментов (для быстрого тестового прогона можно оставить l_values = [3])
+    target_k_plot = policy.privacy.k
+    target_l_plot = policy.privacy.l
+
     k_values = [5, 10, 20, 50]
     l_values = [2, 3, 4]
     modes: list[str] = ["classic", "feature_weighted"]
 
     results: list[dict[str, Any]] = []
-    per_col_k10_l3: dict[str, dict[str, float]] = {}
+    per_col_target: dict[str, dict[str, float]] = {}
 
     total_runs = len(k_values) * len(l_values) * len(modes)
     run_idx = 0
@@ -209,7 +205,10 @@ def run_experiments() -> None:
             for mode in modes:
                 run_idx += 1
                 t0 = time.perf_counter()
-                print(f"[{run_idx}/{total_runs}] Запуск: mode={mode}, k={k_val}, l={l_val}...", flush=True)
+                print(
+                    f"[{run_idx}/{total_runs}] Запуск: mode={mode}, k={k_val}, l={l_val}...",
+                    flush=True,
+                )
 
                 mondrian = UserLevelMondrian(
                     user_id_col=user_id_col,
@@ -226,7 +225,6 @@ def run_experiments() -> None:
                 m_res = mondrian.fit_transform(raw_df)
                 anon_time = time.perf_counter() - t0
 
-                # Переобучение CatBoost на обезличенных данных
                 t_ml = time.perf_counter()
                 anon_auc = evaluate_anonymized_catboost(
                     anon_df=m_res.anonymized_users,
@@ -243,7 +241,6 @@ def run_experiments() -> None:
                     flush=True,
                 )
 
-                # Аудит приватности и NCP
                 report = generate_audit_report(
                     raw_df=raw_df,
                     anon_df=m_res.anonymized_users,
@@ -265,8 +262,8 @@ def run_experiments() -> None:
                     output_dir="reports/runs",
                 )
 
-                if k_val == 10 and l_val == 3:
-                    per_col_k10_l3[mode] = report["utility"]["per_column_ncp"]
+                if k_val == target_k_plot and l_val == target_l_plot:
+                    per_col_target[mode] = report["utility"]["per_column_ncp"]
 
                 results.append({
                     "mode": mode,
@@ -289,17 +286,16 @@ def run_experiments() -> None:
     summary_csv = Path("reports/experiments_summary.csv")
     summary_df.to_csv(summary_csv, index=False)
 
-    # Сохраняем готовую Markdown-таблицу для вставки в Главу 3
-    summary_md = Path("reports/experiments_summary.md")
-    with open(summary_md, "w", encoding="utf-8") as f:
+    with open("reports/experiments_summary.md", "w", encoding="utf-8") as f:
         f.write(_df_to_markdown(summary_df))
 
     plot_experiment_results(
         summary_df=summary_df,
-        per_col_comparison=per_col_k10_l3,
+        per_col_comparison=per_col_target,
         baseline_auc=baseline_auc,
         qi_weights=qi_weights,
-        target_l_for_plots=3,
+        target_k_for_col_plot=target_k_plot,
+        target_l_for_plots=target_l_plot,
     )
 
     print(f"\nГотово! Сводная таблица: {summary_csv}")

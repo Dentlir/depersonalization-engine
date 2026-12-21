@@ -8,13 +8,13 @@ privacy:
   k: 50
   l: 3
   l_diversity_type: "entropy"
-  max_suppression_rate: 0.03       # не более 3 процентов падавлений, иначе ту мач
+  max_suppression_rate: 0.03 
   mondrian_mode: "feature_weighted"
 
 quasi_identifiers:
   numeric:
-    - "AGE_YEARS"                  
-    - "EMPLOYED_YEARS"             
+    - "AGE_YEARS"
+    - "EMPLOYED_YEARS"
     - "REGION_POPULATION_RELATIVE"
     - "CNT_FAM_MEMBERS"
   categorical:
@@ -22,5 +22,4 @@ quasi_identifiers:
     - "NAME_EDUCATION_TYPE"
 
 sensitive_attribute:
-  column: "AMT_INCOME_BIN"        
-
+  column: "AMT_INCOME_BIN"

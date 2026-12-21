@@ -1,5 +1,3 @@
-"""Загрузка и валидация политики приватности (config/policy.yaml)."""
-
 from pathlib import Path
 from typing import Literal
 
@@ -15,8 +13,8 @@ class DatasetConfig(BaseModel):
 
 
 class PrivacyParams(BaseModel):
-    k: int = Field(..., ge=2, description="Параметр k-анонимности")
-    l: int = Field(..., ge=1, description="Параметр l-разнообразия")
+    k: int = Field(..., ge=2)
+    l: int = Field(..., ge=1)
     l_diversity_type: Literal["distinct", "entropy"] = "entropy"
     max_suppression_rate: float = Field(0.03, ge=0.0, le=1.0)
     mondrian_mode: Literal["classic", "feature_weighted"] = "feature_weighted"
@@ -29,7 +27,7 @@ class QuasiIdentifiersConfig(BaseModel):
     @model_validator(mode="after")
     def check_at_least_one_qi(self) -> "QuasiIdentifiersConfig":
         if not self.numeric and not self.categorical:
-            raise ValueError("Должен быть указан хотя бы один квази-идентификатор (numeric или categorical).")
+            raise ValueError("Нужно указать хотя бы один квази-идентификатор (numeric или categorical).")
         return self
 
     @property
@@ -56,8 +54,6 @@ class PolicyConfig(BaseModel):
 
 
 def load_policy(path: str | Path = "config/policy.yaml") -> PolicyConfig:
-    """Читает и валидирует YAML-файл политики приватности."""
-    policy_path = Path(path)
-    with policy_path.open("r", encoding="utf-8") as f:
+    with Path(path).open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f)
     return PolicyConfig.model_validate(raw)

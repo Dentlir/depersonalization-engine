@@ -24,9 +24,9 @@
     "chunks_processed": 28
   },
   "timing_sec": {
-    "mondrian_fit_transform_sec": 1.01,
-    "projection_stream_sec": 7.58,
-    "total_sec": 9.37
+    "mondrian_fit_transform_sec": 1.03,
+    "projection_stream_sec": 7.52,
+    "total_sec": 8.74
   },
   "business_aggregates": {
     "mean_amt_payment": {

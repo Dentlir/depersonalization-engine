@@ -21,12 +21,7 @@ def fit_eval_catboost(
     random_state: int = 42,
     verbose: int = 0,
 ) -> tuple[float, dict[str, float]]:
-    """
-    Обучает CatBoost со стратифицированным разбиением train / val / test (64% / 16% / 20%):
-    - val используется для eval_set и early_stopping_rounds=50 (без утечки теста);
-    - финальный ROC-AUC вычисляется строго на отложенной выборке test.
-    Если задана колонка suppressed_col, подавленные строки исключаются из train и val.
-    """
+    """Обучает CatBoost на стратифицированном сплите 64/16/20 (early_stopping по val, метрика на test)."""
     X = df[feature_cols].copy()
     y = df[target_col].astype(int)
     suppressed = (
@@ -38,11 +33,9 @@ def fit_eval_catboost(
     for col in cat_features:
         X[col] = X[col].astype(str)
 
-    # 80% train_val / 20% test
     X_train_val, X_test, y_train_val, y_test, sup_train_val, _ = train_test_split(
         X, y, suppressed, test_size=0.2, stratify=y, random_state=random_state
     )
-    # Из 80% выделяем 64% train и 16% val (0.2 * 0.8 = 0.16)
     X_train, X_val, y_train, y_val, sup_train, sup_val = train_test_split(
         X_train_val,
         y_train_val,
@@ -52,7 +45,7 @@ def fit_eval_catboost(
         random_state=random_state,
     )
 
-    # Подавленные записи не публикуются -> исключаем их из обучения и валидации
+    # Подавленные записи исключаем только из train/val, в test оставляем для честного учёта цены подавления
     X_train_active = X_train[~sup_train]
     y_train_active = y_train[~sup_train]
     X_val_active = X_val[~sup_val]
@@ -91,10 +84,7 @@ def train_baseline_catboost(
     target_col: str,
     random_state: int = 42,
 ) -> dict[str, Any]:
-    """
-    Скрипт обучения базовой модели CatBoost на необезличенных данных.
-    Возвращает ROC-AUC на test и нормированный словарь Feature Importance для QI.
-    """
+    """Обучает базовый CatBoost на сырых QI + SA и возвращает ROC-AUC и нормированные веса QI."""
     feature_cols = numeric_qi + categorical_qi + [sensitive_col]
     cat_features = categorical_qi + [sensitive_col]
 
@@ -108,11 +98,12 @@ def train_baseline_catboost(
         verbose=100,
     )
 
-    # нормируем веса строго по квази-идентификаторам (сумма = 1.0) для Feature-Weighted Mondrian
     qi_cols = numeric_qi + categorical_qi
     qi_total = sum(raw_importances[col] for col in qi_cols)
     qi_weights = {
-        col: round(float(raw_importances[col] / qi_total), 4) if qi_total > 0 else round(1.0 / len(qi_cols), 4)
+        col: round(float(raw_importances[col] / qi_total), 4)
+        if qi_total > 0
+        else round(1.0 / len(qi_cols), 4)
         for col in qi_cols
     }
 
@@ -136,13 +127,11 @@ def main() -> None:
     clean_df, eda_stats = preprocess_applications(raw_df, n_income_bins=8)
     print_eda_summary(eda_stats)
 
-    # Сохраняем очищенную витрину в паркет(так лучше, он быстрее цсвехи)
     processed_path = Path("data/processed/applications_clean.parquet")
     processed_path.parent.mkdir(parents=True, exist_ok=True)
     clean_df.to_parquet(processed_path, index=False)
     print(f"Очищенная витрина сохранена в {processed_path}")
 
-    # обучение базовой модели
     ml_results = train_baseline_catboost(
         df=clean_df,
         numeric_qi=policy.quasi_identifiers.numeric,
@@ -151,17 +140,14 @@ def main() -> None:
         target_col=policy.dataset.target_col,
     )
 
-    # сохраняем отчёт базового прогона
     report_path = Path("reports/baseline_metrics.json")
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    full_report = {"eda": eda_stats, "baseline_ml": ml_results}
-
     with open(report_path, "w", encoding="utf-8") as f:
-        json.dump(full_report, f, ensure_ascii=False, indent=2)
+        json.dump({"eda": eda_stats, "baseline_ml": ml_results}, f, ensure_ascii=False, indent=2)
 
     print("\n=== Baseline CatBoost Results ===")
     print(f"Baseline ROC-AUC: {ml_results['baseline_roc_auc']}")
-    print("Нормированные веса QI для мондарина:")
+    print("Нормированные веса QI для Mondrian:")
     for col, weight in sorted(
         ml_results["normalized_qi_weights"].items(), key=lambda x: x[1], reverse=True
     ):
