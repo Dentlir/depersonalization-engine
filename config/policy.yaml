@@ -5,7 +5,7 @@ dataset:
   raw_installments_path: "data/raw/installments_payments.csv"
 
 privacy:
-  k: 10
+  k: 50
   l: 3
   l_diversity_type: "entropy"
   max_suppression_rate: 0.03       # не более 3 процентов падавлений, иначе ту мач
