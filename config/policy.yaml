@@ -8,7 +8,7 @@ privacy:
   k: 50
   l: 3
   l_diversity_type: "entropy"
-  max_suppression_rate: 0.03            #не более 3% подавлений, иначе ту маму еб
+  max_suppression_rate: 0.03            #не более 3% подавлений, иначе ту мач
   mondrian_mode: "feature_weighted"
 
 quasi_identifiers:
